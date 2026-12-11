@@ -39,6 +39,14 @@ K_NEIGHBORS = 10
 SHRINKAGE = 0.5
 # Démarrage à froid : en deçà, aucune prédiction n'est produite.
 MIN_RATINGS = 8
+# Profil Rocchio (retour de pertinence des moteurs de recherche) : poids de
+# l'écart « proche des notés 3 » moins « proche des notés 1-2 », ajouté au
+# score des voisins. 0 rend le moteur identique à l'ancien.
+ROCCHIO_WEIGHT = 1.0
+# Sous cette similarité au voisin le plus proche, l'article est un sujet
+# inédit : pas de prédiction, donc jamais masqué (TODO point 1).
+SIMILARITY_FLOOR = 0.05
+MAX_PREDICTED = 2.99
 
 # Mots grammaticaux anglais de plus de deux lettres (les plus courts sont
 # écartés d'office). Les termes fréquents mais porteurs de sens restent :
@@ -182,10 +190,46 @@ class Model:
 
     def __init__(self, vectors: dict[str, Vector], ratings: dict[str, int]) -> None:
         self.ratings = {p: r for p, r in ratings.items() if p in vectors}
+        self._vectors = vectors
         self._postings: dict[str, list[tuple[str, float]]] = defaultdict(list)
         for pmid in self.ratings:
             for term, weight in vectors[pmid].items():
                 self._postings[term].append((pmid, weight))
+        # Sommes (non normées) des vecteurs pertinents et non pertinents : les
+        # centroïdes Rocchio s'en déduisent, y compris en retirant un article
+        # pour le leave-one-out.
+        self._sums: dict[bool, tuple[Vector, int]] = {}
+        for relevant in (True, False):
+            total: Vector = defaultdict(float)
+            count = 0
+            for pmid, rating in self.ratings.items():
+                if (rating == 3) == relevant:
+                    count += 1
+                    for term, weight in vectors[pmid].items():
+                        total[term] += weight
+            self._sums[relevant] = (dict(total), count)
+
+    def _centroid_similarity(
+        self, vector: Vector, relevant: bool, exclude: str | None
+    ) -> float:
+        """Cosinus entre un vecteur et le centroïde d'un groupe de notés."""
+        total, _ = self._sums[relevant]
+        removed: Vector = {}
+        if exclude is not None and (self.ratings.get(exclude) == 3) == relevant:
+            removed = self._vectors.get(exclude, {}) if exclude in self.ratings else {}
+        dot = sum(
+            w * (total.get(t, 0.0) - removed.get(t, 0.0)) for t, w in vector.items()
+        )
+        norm_sq = sum(w * w for w in total.values())
+        if removed:
+            norm_sq += -2 * sum(w * total.get(t, 0.0) for t, w in removed.items()) + 1
+        return dot / math.sqrt(norm_sq) if norm_sq > 1e-12 else 0.0
+
+    def rocchio(self, vector: Vector, exclude: str | None = None) -> float:
+        """Proximité au profil pertinent moins proximité au profil écarté (-1 à 1)."""
+        return self._centroid_similarity(
+            vector, True, exclude
+        ) - self._centroid_similarity(vector, False, exclude)
 
     def predict(self, vector: Vector, exclude: str | None = None) -> Prediction:
         """Note attendue d'un vecteur. `exclude` sert au leave-one-out."""
@@ -204,6 +248,10 @@ class Model:
         numerator = sum(sim * self.ratings[p] for p, sim in neighbors)
         denominator = sum(sim for _, sim in neighbors)
         score = (numerator + SHRINKAGE * mean) / (denominator + SHRINKAGE)
+        if ROCCHIO_WEIGHT:
+            score += ROCCHIO_WEIGHT * self.rocchio(vector, exclude)
+        # Plafond sous 3 : une vraie note 3 passe toujours devant une prédiction.
+        score = min(MAX_PREDICTED, max(1.0, score))
         best, best_sim = neighbors[0] if neighbors else (None, 0.0)
         return Prediction(score, best, best_sim)
 
@@ -220,11 +268,14 @@ def predict_unrated(
     if not learning_status(ratings).ready:
         return {}
     model = Model(vectors, ratings)
-    return {
+    predictions = {
         pmid: model.predict(vector)
         for pmid, vector in vectors.items()
         if pmid not in ratings
     }
+    # Sujet inédit : mieux vaut ne rien prédire (article visible) que de lui
+    # coller la moyenne de la requête et risquer de le masquer.
+    return {p: pr for p, pr in predictions.items() if pr.similarity >= SIMILARITY_FLOOR}
 
 
 # --- Évaluation ----------------------------------------------------------------
