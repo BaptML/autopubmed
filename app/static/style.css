@@ -581,6 +581,11 @@ body.redimensionne { cursor: col-resize; user-select: none; }
   /* Hauteur approximative de l'en-tête de requête, qui est elle-même
      collante : l'encart se cale juste dessous. */
   top: calc(var(--topbar-height) + 132px);
+  /* Bornée à la hauteur visible : les résumés défilent à l'intérieur au lieu
+     que l'encart déborde sous l'écran. */
+  max-height: calc(100vh - var(--topbar-height) - 132px - var(--space-6));
+  display: flex;
+  flex-direction: column;
 }
 
 /* Écran étroit : l'encart repasse sous la liste et cesse d'être étirable. */
@@ -589,6 +594,7 @@ body.redimensionne { cursor: col-resize; user-select: none; }
   .colonne-encart {
     width: auto;
     position: static;
+    max-height: none;
     margin-top: var(--space-8);
   }
   .poignee-encart { display: none; }
@@ -600,7 +606,10 @@ body.redimensionne { cursor: col-resize; user-select: none; }
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-6);
+  min-height: 0;
 }
+/* Seuls les résumés rétrécissent ; le reste de l'encart garde sa taille. */
+.encart > * { flex: none; }
 .encart-tete { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
 .encart-tete .pmid {
   font-family: var(--font-mono);
@@ -643,10 +652,15 @@ body.redimensionne { cursor: col-resize; user-select: none; }
 }
 .encart-cellules .lien-doi:hover { color: var(--color-accent-700); }
 
-.encart-resume {
-  max-height: calc(100vh - 420px);
+.encart > .encart-resume,
+.encart > .encart-resume-fr {
+  flex: 0 1 auto;
   min-height: 60px;
   overflow: auto;
+  /* La molette arrivée en butée ne fait pas défiler la page. */
+  overscroll-behavior: contain;
+}
+.encart-resume {
   padding-left: var(--space-4);
   border-left: 2px solid var(--color-accent);
 }
@@ -656,8 +670,6 @@ body.redimensionne { cursor: col-resize; user-select: none; }
    accent secondaire pour qu'on distingue d'un coup d'œil le texte produit
    localement du texte d'origine. */
 .encart-resume-fr {
-  max-height: 32vh;
-  overflow: auto;
   padding-left: var(--space-4);
   border-left: 2px dashed var(--color-accent);
 }
@@ -669,14 +681,6 @@ body.redimensionne { cursor: col-resize; user-select: none; }
   gap: var(--space-2);
   margin: 0;
 }
-/* Les deux résumés se partagent la hauteur : sans cela, l'original garderait
-   sa pleine taille et pousserait le pied de l'encart hors de l'écran. */
-.encart:has(.encart-resume-fr) .encart-resume { max-height: calc(100vh - 620px); }
-/* Même partage quand la ligne de notation s'ajoute au-dessus du résumé. */
-.encart:has(.encart-note) .encart-resume { max-height: calc(100vh - 470px); }
-.encart:has(.encart-note):has(.encart-resume-fr) .encart-resume { max-height: calc(100vh - 670px); }
-.encart:has(.encart-prediction) .encart-resume { max-height: calc(100vh - 505px); }
-.encart:has(.encart-prediction):has(.encart-resume-fr) .encart-resume { max-height: calc(100vh - 705px); }
 
 .encart-pied { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .encart-pied .bouton { flex: 1 1 140px; text-decoration: none; }
