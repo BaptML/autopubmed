@@ -12,6 +12,7 @@ from app.models import ArticleSummary, ESearchResult
 from app.refresh import refresh_query
 from app.relevance import (
     MIN_RATINGS,
+    Model,
     build_vectors,
     explain,
     features,
@@ -105,7 +106,8 @@ def test_pas_de_prediction_avant_le_seuil() -> None:
 
 def test_les_articles_notes_ne_sont_pas_predits() -> None:
     predictions = predict_unrated(CORPUS, NOTES)
-    assert set(predictions) == set(A_PREDIRE)
+    # « x_rien » ne ressemble à aucun noté : sujet inédit, laissé sans prédiction.
+    assert set(predictions) == set(A_PREDIRE) - {"x_rien"}
 
 
 def test_un_voisin_des_pertinents_est_juge_pertinent() -> None:
@@ -121,19 +123,27 @@ def test_les_scores_restent_sur_l_echelle() -> None:
         assert 1.0 <= prediction.score <= 3.0
 
 
-def test_sans_voisin_la_prediction_est_ramenee_vers_la_moyenne() -> None:
-    """« Hip fracture » ne partage que la revue : il reste près de la moyenne."""
-    moyenne = sum(NOTES.values()) / len(NOTES)
-    choc = predict_unrated(CORPUS, NOTES)["x_choc"].score
-    rien = predict_unrated(CORPUS, NOTES)["x_rien"].score
-    assert abs(rien - moyenne) < abs(choc - moyenne)
-
-
-def test_aucun_terme_commun_donne_exactement_la_moyenne() -> None:
+def test_un_sujet_inedit_n_est_pas_predit() -> None:
+    """Sans voisin ressemblant, pas de note moyenne qui risquerait de le masquer."""
     corpus = [(pmid, titre, None) for pmid, titre, _ in CORPUS]
-    prediction = predict_unrated(corpus, NOTES)["x_rien"]
-    assert prediction.neighbor is None
-    assert prediction.score == pytest.approx(sum(NOTES.values()) / len(NOTES))
+    assert "x_rien" not in predict_unrated(corpus, NOTES)
+    assert "x_rien" not in predict_unrated(CORPUS, NOTES)
+
+
+def test_rocchio_separe_les_deux_profils() -> None:
+    vecteurs = build_vectors(CORPUS)
+    modele = Model(vecteurs, NOTES)
+    assert modele.rocchio(vecteurs["x_choc"]) > 0 > modele.rocchio(vecteurs["x_asthme"])
+
+
+def test_rocchio_leave_one_out_retire_l_article() -> None:
+    """Exclure un article du centroïde = reconstruire le modèle sans lui."""
+    vecteurs = build_vectors(CORPUS)
+    sans_p1 = {p: r for p, r in NOTES.items() if p != "p1"}
+    attendu = Model(vecteurs, sans_p1).rocchio(vecteurs["p1"])
+    assert Model(vecteurs, NOTES).rocchio(
+        vecteurs["p1"], exclude="p1"
+    ) == pytest.approx(attendu)
 
 
 def test_prediction_deterministe() -> None:
@@ -197,8 +207,8 @@ def test_recompute_ecrit_puis_vide(base: tuple[Path, int]) -> None:
     path, query_id = base
     _noter_tout(path, query_id)
     with get_conn(path) as conn:
-        assert recompute_scores(conn, query_id) == len(A_PREDIRE)
-    assert set(_scores(path, query_id)) == set(A_PREDIRE)
+        assert recompute_scores(conn, query_id) == len(A_PREDIRE) - 1
+    assert set(_scores(path, query_id)) == set(A_PREDIRE) - {"x_rien"}
 
     # Une note retirée repasse sous le seuil : plus aucune prédiction.
     with get_conn(path) as conn:
