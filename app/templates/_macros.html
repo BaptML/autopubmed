@@ -13,11 +13,15 @@
 {%- endmacro %}
 
 {# Pertinence prédite d'un article que l'utilisateur n'a pas encore noté. #}
-{% macro badge_prediction(score) -%}
+{#- `ready` : le modèle de la requête prédit. Sans score alors, l'article est
+    un sujet inédit, trop loin de toute note : « ≈ ? », jamais masqué. -#}
+{% macro badge_prediction(score, ready=false) -%}
   {#- `number` et non `not none` : les vues sans colonne de prédiction
       (recherche, bibliographie) rendent une valeur indéfinie. -#}
   {%- if score is number -%}
     <span class="badge prediction" title="Pertinence prédite d'après tes notes dans cette requête (1 à 3)">≈ {{ note_predite(score) }}</span>
+  {%- elif ready -%}
+    <span class="badge prediction inedit" title="Sujet inédit : trop éloigné de tes notes pour prédire. Jamais masqué.">≈ ?</span>
   {%- endif -%}
 {%- endmacro %}
 

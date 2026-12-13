@@ -417,12 +417,32 @@ def _relevance_columns() -> str:
     réduise à deux `NULL` : ses tables peuvent alors être absentes de la base.
     """
     if not relevance_enabled():
-        return "NULL AS rating, NULL AS predicted, 0 AS is_hidden"
+        return "NULL AS rating, NULL AS predicted, 0 AS relevance_ready, 0 AS is_hidden"
     return f"""(SELECT ar.rating FROM article_ratings ar
                 WHERE ar.query_id = qa.query_id AND ar.pmid = qa.pmid) AS rating,
               (SELECT rs.score FROM relevance_scores rs
                 WHERE rs.query_id = qa.query_id AND rs.pmid = qa.pmid) AS predicted,
+              {_relevance_ready()} AS relevance_ready,
               {_relevance_hidden()} AS is_hidden"""
+
+
+def _relevance_ready() -> str:
+    """Expression SQL vraie si le modèle de la requête `qa` prédit.
+
+    Miroir de `relevance.learning_status(...).ready`, sur les mêmes notes (celles
+    des articles rattachés). Sert à distinguer, pour un article sans
+    prédiction, « modèle pas prêt » (rien à montrer) de « sujet inédit » (le
+    modèle tourne mais l'article est trop loin de toute note).
+    """
+    from app.relevance import MIN_RATINGS  # import local : relevance importe repo
+
+    return f"""(SELECT COUNT(*) >= {int(MIN_RATINGS)}
+                       AND IFNULL(MAX(ar.rating = 3), 0)
+                       AND IFNULL(MIN(ar.rating), 3) <= 2
+                FROM article_ratings ar
+                JOIN query_articles rq
+                  ON rq.query_id = ar.query_id AND rq.pmid = ar.pmid
+                WHERE ar.query_id = qa.query_id)"""
 
 
 def _article_select(
