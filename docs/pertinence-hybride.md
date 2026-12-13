@@ -16,6 +16,8 @@ en un seul commit : `git revert <commit>` remet l'ancien moteur.
 2. **Sujet inédit jamais masqué** (point 1 de `TODO.md`). Un article dont le
    voisin noté le plus proche est sous `SIMILARITY_FLOOR` (0,05) n'est plus
    prédit : il reste visible au lieu de recevoir la moyenne de la requête.
+   Dans la liste, il porte un badge « ≈ ? » (sujet inédit) pour qu'on
+   distingue ce cas d'un modèle pas encore prêt, où aucun badge n'apparaît.
 3. **Plafond `MAX_PREDICTED = 2,99`** : une vraie note 3 passe toujours devant
    une prédiction.
 

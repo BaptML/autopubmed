@@ -214,6 +214,37 @@ def test_noter_le_huitieme_active_la_prediction(client: TestClient) -> None:
     assert "(noté 3)" in encart
 
 
+def test_sujet_inedit_affiche_un_badge_point_d_interrogation(
+    client: TestClient,
+) -> None:
+    """Trop loin de toute note pour être prédit : badge « ≈ ? », jamais masqué."""
+    query_id = client.query_ids[0]
+    inedit = "60000001"
+    with get_conn(client.db_path) as conn:
+        repo.upsert_article(
+            conn,
+            ArticleSummary(
+                pmid=inedit,
+                title="Dermatology biologics registry",
+                journal="J Invest Dermatol",
+                issn=None,
+                eissn=None,
+                pub_date="2026-08-02",
+            ),
+        )
+        repo.link_article(conn, query_id, inedit)
+    _ajouter_et_noter(client, 8)
+    with get_conn(client.db_path) as conn:
+        repo.set_hide_below(conn, query_id, 2.5)
+
+    html = client.get(f"/queries/{query_id}/articles").text
+    debut = html.index(f'id="article-{query_id}-{inedit}"')
+    ligne = html[debut : html.index("</article>", debut)]
+    assert "badge prediction inedit" in ligne
+    assert "≈ ?" in ligne
+    assert " masque" not in html[html.rindex("<article", 0, debut) : debut]
+
+
 def test_la_prediction_ne_fuit_pas_dans_une_autre_requete(client: TestClient) -> None:
     _ajouter_et_noter(client, 8)
     html = client.get(f"/queries/{client.query_ids[1]}/articles").text

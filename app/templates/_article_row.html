@@ -29,7 +29,7 @@
     {% if article.rating %}
       {{ macros.badge_note(article.rating) }}
     {% else %}
-      {{ macros.badge_prediction(article.predicted) }}
+      {{ macros.badge_prediction(article.predicted, article.relevance_ready) }}
     {% endif %}
     <span class="revue">{{ article.journal or "revue inconnue" }}</span>
     <span class="date">{{ article.pub_date|date_fr }}</span>
